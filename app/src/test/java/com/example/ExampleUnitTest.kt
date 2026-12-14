@@ -3,6 +3,7 @@ package com.example
 import com.example.core.engine.CaseEngine
 import com.example.core.engine.DeductionResult
 import com.example.core.engine.HotspotInteractionResult
+import com.example.core.model.DialogueTranscriptEntry
 import com.example.data.cases.Case01MidnightSonataData
 import com.example.data.local.CaseSaveDao
 import com.example.data.local.CaseSaveEntity
@@ -14,6 +15,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -126,5 +128,134 @@ class ExampleUnitTest {
         assertEquals(state.collectedEvidenceIds, restored!!.collectedEvidenceIds)
         assertTrue("ev_shattered_watch" in restored.collectedEvidenceIds)
         assertEquals(state.currentLocationId, restored.currentLocationId)
+    }
+
+    @Test
+    fun `legacy v1 save json deserializes cleanly with new fields defaulted`() = runTest {
+        val dao = FakeCaseSaveDao()
+        val legacyV1Json = """
+            {
+              "caseId": "case_01_midnight_sonata",
+              "currentLocationId": "loc_study_balcony",
+              "unlockedLocationIds": ["loc_living_room", "loc_study_balcony"],
+              "inspectedHotspotIds": ["hs_gramophone", "hs_desk_drawer", "hs_wall_safe"],
+              "unlockedHotspotIds": ["hs_gramophone", "hs_desk_drawer", "hs_wall_safe"],
+              "uvExaminedHotspotIds": ["hs_balcony_ashtray"],
+              "collectedEvidenceIds": ["ev_brass_key", "ev_study_key", "ev_police_affidavit"],
+              "uvInspectedEvidenceIds": ["ev_uv_photograph"],
+              "unlockedSuspectIds": ["suspect_elena", "suspect_marcus"],
+              "brokenAlibiSuspectIds": ["suspect_marcus"],
+              "unlockedJournalEntryIds": ["j_01", "j_02"],
+              "dialogueFlags": ["flag_ledger_found"],
+              "visitedDialogueNodeIds": ["elena_root", "marcus_root"],
+              "isCaseSolved": false,
+              "lastUpdatedEpochMs": 1734180000000
+            }
+        """.trimIndent()
+
+        dao.upsertSave(
+            CaseSaveEntity(
+                caseId = "case_01_midnight_sonata",
+                progressJson = legacyV1Json,
+                currentLocationName = "Study",
+                evidenceCount = 3,
+                percentComplete = 40,
+                isSolved = false,
+                lastUpdatedEpochMs = 1734180000000L
+            )
+        )
+
+        val repo = SaveRepository(dao)
+        val restored = repo.loadProgress("case_01_midnight_sonata")
+        assertNotNull(restored)
+        restored!!
+
+        // Verify all v1 fields preserved
+        assertEquals("case_01_midnight_sonata", restored.caseId)
+        assertEquals("loc_study_balcony", restored.currentLocationId)
+        assertEquals(setOf("loc_living_room", "loc_study_balcony"), restored.unlockedLocationIds)
+        assertEquals(setOf("hs_gramophone", "hs_desk_drawer", "hs_wall_safe"), restored.inspectedHotspotIds)
+        assertEquals(listOf("ev_brass_key", "ev_study_key", "ev_police_affidavit"), restored.collectedEvidenceIds)
+        assertEquals(setOf("suspect_marcus"), restored.brokenAlibiSuspectIds)
+        assertEquals(setOf("flag_ledger_found"), restored.dialogueFlags)
+        assertFalse(restored.isCaseSolved)
+        assertNull(restored.solvedCulpritId)
+        assertEquals(1734180000000L, restored.lastUpdatedEpochMs)
+
+        // Verify all new P0 fields defaulted cleanly
+        assertNull(restored.equippedItemId)
+        assertTrue(restored.combinedRecipeIds.isEmpty())
+        assertTrue(restored.consumedItemIds.isEmpty())
+        assertTrue(restored.rotatedEvidenceIds.isEmpty())
+        assertTrue(restored.revealedHintLevels.isEmpty())
+        assertTrue(restored.currentDialogueNodeBySuspect.isEmpty())
+        assertTrue(restored.dialogueTranscript.isEmpty())
+    }
+
+    @Test
+    fun `minimal legacy v1 save json defaults all optional v1 and new fields`() = runTest {
+        val dao = FakeCaseSaveDao()
+        val minimalV1Json = """
+            {
+              "caseId": "case_01_midnight_sonata",
+              "currentLocationId": "loc_living_room",
+              "solvedCulpritId": null
+            }
+        """.trimIndent()
+
+        dao.upsertSave(
+            CaseSaveEntity(
+                caseId = "case_01_midnight_sonata",
+                progressJson = minimalV1Json,
+                currentLocationName = "Living Room",
+                evidenceCount = 0,
+                percentComplete = 0,
+                isSolved = false,
+                lastUpdatedEpochMs = 1734180000000L
+            )
+        )
+
+        val repo = SaveRepository(dao)
+        val restored = repo.loadProgress("case_01_midnight_sonata")
+        assertNotNull(restored)
+        restored!!
+
+        assertEquals("loc_living_room", restored.currentLocationId)
+        assertTrue(restored.unlockedLocationIds.isEmpty())
+        assertTrue(restored.collectedEvidenceIds.isEmpty())
+        assertNull(restored.equippedItemId)
+        assertTrue(restored.revealedHintLevels.isEmpty())
+        assertTrue(restored.currentDialogueNodeBySuspect.isEmpty())
+        assertTrue(restored.dialogueTranscript.isEmpty())
+    }
+
+    @Test
+    fun `saveRepository roundtrips new forward-compatible fields`() = runTest {
+        val repo = SaveRepository(FakeCaseSaveDao())
+        val engine = CaseEngine()
+        val caseDef = Case01MidnightSonataData.definition
+
+        val extendedState = engine.createInitialState(caseDef).copy(
+            equippedItemId = "ev_brass_key",
+            combinedRecipeIds = setOf("recipe_uv_filter"),
+            consumedItemIds = setOf("ev_spare_bulb"),
+            rotatedEvidenceIds = setOf("ev_concert_program"),
+            revealedHintLevels = mapOf("lead_wall_safe" to 2),
+            currentDialogueNodeBySuspect = mapOf("suspect_elena" to "elena_piano"),
+            dialogueTranscript = listOf(
+                DialogueTranscriptEntry(
+                    suspectId = "suspect_elena",
+                    speakerName = "Elena Vance",
+                    text = "I was rehearsing downstairs until midnight.",
+                    moodTag = "Composed",
+                    timestampEpochMs = 1734180000123L
+                )
+            )
+        )
+
+        repo.saveProgress(extendedState, "Living Room", 10)
+        val restored = repo.loadProgress(caseDef.id)
+        assertNotNull(restored)
+        assertEquals(extendedState, restored)
     }
 }

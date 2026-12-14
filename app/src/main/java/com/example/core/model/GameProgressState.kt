@@ -3,6 +3,15 @@ package com.example.core.model
 import com.squareup.moshi.JsonClass
 
 @JsonClass(generateAdapter = true)
+data class DialogueTranscriptEntry(
+    val suspectId: String,
+    val speakerName: String,
+    val text: String,
+    val moodTag: String = "",
+    val timestampEpochMs: Long = 0L
+)
+
+@JsonClass(generateAdapter = true)
 data class GameProgressState(
     val caseId: String,
     val currentLocationId: String,
@@ -19,5 +28,13 @@ data class GameProgressState(
     val visitedDialogueNodeIds: Set<String> = emptySet(),
     val isCaseSolved: Boolean = false,
     val solvedCulpritId: String? = null,
-    val lastUpdatedEpochMs: Long = System.currentTimeMillis()
+    val lastUpdatedEpochMs: Long = System.currentTimeMillis(),
+    // Forward-compatible fields for inventory, progressive hints, and dialogue persistence
+    val equippedItemId: String? = null,
+    val combinedRecipeIds: Set<String> = emptySet(),
+    val consumedItemIds: Set<String> = emptySet(),
+    val rotatedEvidenceIds: Set<String> = emptySet(),
+    val revealedHintLevels: Map<String, Int> = emptyMap(),
+    val currentDialogueNodeBySuspect: Map<String, String> = emptyMap(),
+    val dialogueTranscript: List<DialogueTranscriptEntry> = emptyList()
 )

@@ -8,7 +8,7 @@ import androidx.room.RoomDatabase
 @Database(
     entities = [CaseSaveEntity::class],
     version = 1,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class DetectiveDatabase : RoomDatabase() {
     abstract fun caseSaveDao(): CaseSaveDao
