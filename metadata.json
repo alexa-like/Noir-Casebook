@@ -1,0 +1,6 @@
+{
+  "name": "Noir Casebook",
+  "description": "A cinematic 2D detective investigation game with interactive scene exploration, forensic evidence inspection, suspect interviews, and Room-persisted case progress.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
