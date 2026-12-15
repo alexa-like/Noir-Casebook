@@ -39,9 +39,6 @@ jobs:
         with:
           accept-license: true
 
-      - name: Accept Android SDK licenses
-        run: yes | sdkmanager --licenses
-
       - name: Set up Gradle & dependency cache
         uses: gradle/actions/setup-gradle@v4
 
