@@ -258,4 +258,93 @@ class ExampleUnitTest {
         assertNotNull(restored)
         assertEquals(extendedState, restored)
     }
+
+    @Test
+    fun `all 13 Apartment 4B evidence items have unique artwork usable distinction and UV inspection`() {
+        val engine = CaseEngine()
+        val caseDef = Case01MidnightSonataData.definition
+        var state = engine.createInitialState(caseDef)
+
+        assertEquals(13, caseDef.evidenceCatalog.size)
+        // Every evidence item has a distinct visual type (no repeated placeholder art)
+        assertEquals(13, caseDef.evidenceCatalog.map { it.visualType }.distinct().size)
+
+        // Check distinction between usable inventory items and evidence records
+        val usableItems = caseDef.evidenceCatalog.filter { it.isUsableItem }
+        val evidenceRecords = caseDef.evidenceCatalog.filterNot { it.isUsableItem }
+        assertEquals(setOf("ev_brass_key", "ev_study_key"), usableItems.map { it.id }.toSet())
+        assertEquals(11, evidenceRecords.size)
+        assertTrue(usableItems.all { !it.usageHint.isNullOrBlank() })
+
+        // Verify all 5 painted 2D specimen drawables resolve cleanly
+        listOf(
+            com.example.core.model.ForensicVisualType.CRYSTAL_GLASS,
+            com.example.core.model.ForensicVisualType.VINYL_RECORD,
+            com.example.core.model.ForensicVisualType.BOOT_FOOTPRINT,
+            com.example.core.model.ForensicVisualType.UV_PHOTOGRAPH,
+            com.example.core.model.ForensicVisualType.TURKISH_CIGARETTE
+        ).forEach { visual ->
+            assertNotNull(com.example.ui.assets.SceneAssetRegistry.resolveEvidenceDrawable(visual))
+        }
+
+        // Collect all 13 items across Living Room and Private Study
+        val livingRoom = caseDef.locations.first { it.id == "loc_living_room" }
+        val study = caseDef.locations.first { it.id == "loc_study_balcony" }
+
+        listOf(
+            "hs_desk_blotter",
+            "hs_gramophone",
+            "hs_desk_drawer",
+            "hs_wine_glass",
+            "hs_telephone",
+            "hs_side_table",
+            "hs_coat_rack",
+            "hs_crooked_portrait",
+            "hs_study_door"
+        ).forEach { hsId ->
+            val hs = livingRoom.hotspots.first { it.id == hsId }
+            state = (engine.interactWithHotspot(caseDef, state, hs) as HotspotInteractionResult.Inspected).updatedState
+        }
+
+        state = engine.navigateToLocation(caseDef, state, "loc_study_balcony")
+        val safeHs = study.hotspots.first { it.id == "hs_wall_safe" }
+        state = (engine.tryUnlockSafe(caseDef, state, safeHs, "1142") as HotspotInteractionResult.Inspected).updatedState
+
+        listOf("hs_footprints", "hs_drafting_table", "hs_balcony_ashtray").forEach { hsId ->
+            val hs = study.hotspots.first { it.id == hsId }
+            state = (engine.interactWithHotspot(caseDef, state, hs) as HotspotInteractionResult.Inspected).updatedState
+        }
+
+        assertEquals(13, state.collectedEvidenceIds.size)
+        caseDef.evidenceCatalog.forEach { ev ->
+            assertTrue("Missing evidence ${ev.id}", ev.id in state.collectedEvidenceIds)
+            if (ev.uvSecretText != null) {
+                state = engine.markEvidenceUvExamined(state, ev.id)
+                assertTrue("UV not recorded for ${ev.id}", ev.id in state.uvInspectedEvidenceIds)
+            }
+        }
+    }
+
+    @Test
+    fun `victim hotspot unlocks journal entry and Case 01 timeline stays consistent`() {
+        val engine = CaseEngine()
+        val caseDef = Case01MidnightSonataData.definition
+        var state = engine.createInitialState(caseDef)
+
+        val livingRoom = caseDef.locations.first { it.id == "loc_living_room" }
+        val victimHs = livingRoom.hotspots.first { it.id == "hs_victim_julian" }
+        val victimResult = engine.interactWithHotspot(caseDef, state, victimHs) as HotspotInteractionResult.Inspected
+        state = victimResult.updatedState
+
+        assertTrue(victimResult.newlyCollectedEvidence.isEmpty())
+        assertTrue("jr_victim_examined" in state.unlockedJournalEntryIds)
+
+        // Verify unified 11:42 PM formatting and corrected phone memo
+        val programEv = caseDef.evidenceCatalog.first { it.id == "ev_concert_program" }
+        val memoEv = caseDef.evidenceCatalog.first { it.id == "ev_telephone_memo" }
+        assertTrue(programEv.summary.contains("11:42 PM"))
+        assertFalse(programEv.summary.contains("23:42"))
+        assertFalse(memoEv.summary.contains("11:50 PM"))
+        assertTrue(memoEv.summary.contains("11:35 PM"))
+    }
 }

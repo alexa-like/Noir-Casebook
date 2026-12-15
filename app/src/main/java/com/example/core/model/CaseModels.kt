@@ -63,7 +63,8 @@ enum class ForensicVisualType {
     COAT_RACK,
     CROOKED_PORTRAIT,
     DESK_LAMP,
-    OAK_DOOR
+    OAK_DOOR,
+    VICTIM_SCENE
 }
 
 data class UnlockRequirement(
@@ -119,8 +120,12 @@ data class EvidenceDefinition(
     val uvSecretText: String? = null,
     val visualType: ForensicVisualType,
     val foundAtLocationName: String,
-    val linkedSuspectId: String? = null
-)
+    val linkedSuspectId: String? = null,
+    val usageHint: String? = null
+) {
+    val isUsableItem: Boolean
+        get() = category == EvidenceCategory.KEY_ITEM
+}
 
 data class SuspectTraitDefinition(
     val id: String,

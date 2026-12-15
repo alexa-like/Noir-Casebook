@@ -1,8 +1,14 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,10 +40,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Flare
-import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Inventory2
-import androidx.compose.material.icons.outlined.Key
-import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -54,23 +57,29 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.model.EvidenceCategory
 import com.example.core.model.EvidenceDefinition
+import com.example.ui.canvas.ArtifactThumbnailCanvas
 import com.example.ui.canvas.ForensicInspectCanvas
 import com.example.ui.theme.BrassAmber
+import com.example.ui.theme.BrassBright
+import com.example.ui.theme.BrassMuted
 import com.example.ui.theme.FogSilver
-import com.example.ui.theme.MoonlightBlue
-import com.example.ui.theme.NoirCharcoal
-import com.example.ui.theme.NoirElevated
+import com.example.ui.theme.LeatherCover
 import com.example.ui.theme.NoirObsidian
 import com.example.ui.theme.NoirOutline
 import com.example.ui.theme.NoirSlate
 import com.example.ui.theme.ParchmentIvory
+import com.example.ui.theme.ParchmentPaper
+import com.example.ui.theme.SepiaInk
+import com.example.ui.theme.SepiaMuted
 import com.example.ui.theme.UltravioletCyan
+import com.example.ui.theme.WalnutDark
 
 @Composable
 fun EvidenceOverlay(
@@ -99,7 +108,7 @@ fun EvidenceOverlay(
         ?: filteredEvidence.firstOrNull()
 
     Surface(
-        color = NoirObsidian.copy(alpha = 0.97f),
+        color = NoirObsidian.copy(alpha = 0.96f),
         modifier = Modifier
             .fillMaxSize()
             .testTag("evidence_overlay")
@@ -109,11 +118,11 @@ fun EvidenceOverlay(
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
         ) {
-            // Header + Category Chips Row
+            // Header & Category Tray Filters
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -133,14 +142,9 @@ fun EvidenceOverlay(
                     Spacer(Modifier.width(4.dp))
                     Column {
                         Text(
-                            text = "Evidence Locker",
+                            text = "Evidence",
                             style = MaterialTheme.typography.headlineMedium,
                             color = ParchmentIvory
-                        )
-                        Text(
-                            text = "${collectedIds.size} of ${allEvidence.size} Exhibits Logged",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = BrassAmber
                         )
                     }
                 }
@@ -155,22 +159,21 @@ fun EvidenceOverlay(
                         FilterChip(
                             selected = selectedCategory == null,
                             onClick = { selectedCategory = null },
-                            label = { Text("All (${collectedEvidence.size})") },
+                            label = { Text("All") },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = BrassAmber.copy(alpha = 0.22f),
-                                selectedLabelColor = BrassAmber
+                                selectedContainerColor = LeatherCover,
+                                selectedLabelColor = BrassBright
                             )
                         )
                     }
                     items(EvidenceCategory.entries) { cat ->
-                        val count = collectedEvidence.count { it.category == cat }
                         FilterChip(
                             selected = selectedCategory == cat,
                             onClick = { selectedCategory = if (selectedCategory == cat) null else cat },
-                            label = { Text("${cat.displayLabel()} ($count)") },
+                            label = { Text(cat.displayLabel()) },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = BrassAmber.copy(alpha = 0.22f),
-                                selectedLabelColor = BrassAmber
+                                selectedContainerColor = LeatherCover,
+                                selectedLabelColor = BrassBright
                             )
                         )
                     }
@@ -195,16 +198,16 @@ fun EvidenceOverlay(
                         Icon(
                             imageVector = Icons.Outlined.Inventory2,
                             contentDescription = null,
-                            tint = FogSilver.copy(alpha = 0.5f),
+                            tint = BrassMuted,
                             modifier = Modifier.size(56.dp)
                         )
                         Text(
-                            text = "No Exhibits Collected Yet",
+                            text = "No Evidence Yet",
                             style = MaterialTheme.typography.titleMedium,
                             color = ParchmentIvory
                         )
                         Text(
-                            text = "Tap highlighted objects in Apartment 4B to examine clues and collect forensic evidence.",
+                            text = "Tap objects in the room to look for clues.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = FogSilver
                         )
@@ -220,45 +223,91 @@ fun EvidenceOverlay(
 
                     if (isLandscapeSplit) {
                         Row(
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(bottom = 10.dp),
                             horizontalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
-                            // Left Pane: Multi-column Evidence Grid
-                            LazyVerticalGrid(
-                                columns = GridCells.Adaptive(minSize = 170.dp),
-                                contentPadding = PaddingValues(bottom = 16.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            // Left Tray: Velvet-lined Specimen Grid with Illustrated Thumbnails
+                            Surface(
+                                color = WalnutDark.copy(alpha = 0.85f),
+                                shape = RoundedCornerShape(18.dp),
+                                border = BorderStroke(1.dp, BrassMuted.copy(alpha = 0.45f)),
                                 modifier = Modifier
                                     .weight(0.48f)
                                     .fillMaxHeight()
                             ) {
-                                items(filteredEvidence, key = { it.id }) { item ->
-                                    EvidenceGridCard(
-                                        item = item,
-                                        isSelected = item.id == activeEvidence?.id,
-                                        hasUvFinding = item.id in uvInspectedIds,
-                                        onClick = { onSelectEvidence(item.id) }
-                                    )
+                                if (filteredEvidence.isEmpty()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(24.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text(
+                                                text = "Nothing here yet",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = ParchmentIvory
+                                            )
+                                            Button(
+                                                onClick = { selectedCategory = null },
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = BrassAmber,
+                                                    contentColor = NoirObsidian
+                                                ),
+                                                modifier = Modifier.height(48.dp)
+                                            ) {
+                                                Text("Show All")
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    LazyVerticalGrid(
+                                        columns = GridCells.Adaptive(minSize = 156.dp),
+                                        contentPadding = PaddingValues(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.fillMaxSize()
+                                    ) {
+                                        items(filteredEvidence, key = { it.id }) { item ->
+                                            EvidenceGridCard(
+                                                item = item,
+                                                isSelected = item.id == activeEvidence?.id,
+                                                hasUvFinding = item.id in uvInspectedIds,
+                                                onClick = { onSelectEvidence(item.id) }
+                                            )
+                                        }
+                                    }
                                 }
                             }
 
-                            // Right Pane: Detailed Forensic Inspector
+                            // Right Bench: Detailed Forensic Inspector with smooth crossfade
                             Box(
                                 modifier = Modifier
                                     .weight(0.52f)
                                     .fillMaxHeight()
-                                    .verticalScroll(rememberScrollState())
-                                    .padding(bottom = 16.dp)
                             ) {
-                                if (activeEvidence != null) {
-                                    EvidenceDetailInspector(
-                                        evidence = activeEvidence,
-                                        uvModeActive = uvModeActive,
-                                        uvDiscovered = activeEvidence.id in uvInspectedIds,
-                                        onToggleUv = onToggleUvMode,
-                                        onUvSwept = { onUvSwept(activeEvidence.id) }
-                                    )
+                                AnimatedContent(
+                                    targetState = activeEvidence,
+                                    transitionSpec = {
+                                        fadeIn(tween(190)).togetherWith(fadeOut(tween(150)))
+                                    },
+                                    label = "evidence_bench_switch"
+                                ) { targetEvidence ->
+                                    if (targetEvidence != null) {
+                                        EvidenceDetailInspector(
+                                            evidence = targetEvidence,
+                                            uvModeActive = uvModeActive,
+                                            uvDiscovered = targetEvidence.id in uvInspectedIds,
+                                            onToggleUv = onToggleUvMode,
+                                            onUvSwept = { onUvSwept(targetEvidence.id) },
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -303,11 +352,11 @@ private fun EvidenceGridCard(
     onClick: () -> Unit
 ) {
     Surface(
-        color = if (isSelected) NoirElevated else NoirSlate,
+        color = if (isSelected) LeatherCover else NoirSlate.copy(alpha = 0.72f),
         shape = RoundedCornerShape(14.dp),
         border = BorderStroke(
             width = if (isSelected) 1.5.dp else 1.dp,
-            color = if (isSelected) BrassAmber else NoirOutline
+            color = if (isSelected) BrassBright else NoirOutline
         ),
         modifier = Modifier
             .fillMaxWidth()
@@ -315,47 +364,61 @@ private fun EvidenceGridCard(
             .testTag("evidence_item_${item.id}")
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(86.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(NoirObsidian)
             ) {
-                Surface(
-                    color = NoirCharcoal,
-                    shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.dp, NoirOutline),
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = item.category.icon(),
-                            contentDescription = null,
-                            tint = if (isSelected) BrassAmber else MoonlightBlue,
-                            modifier = Modifier.size(18.dp)
+                ArtifactThumbnailCanvas(
+                    visualType = item.visualType,
+                    uvVerified = hasUvFinding && item.uvSecretText != null,
+                    modifier = Modifier.fillMaxSize()
+                )
+                if (item.isUsableItem) {
+                    Surface(
+                        color = LeatherCover.copy(alpha = 0.90f),
+                        shape = RoundedCornerShape(5.dp),
+                        border = BorderStroke(1.dp, BrassAmber.copy(alpha = 0.7f)),
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(6.dp)
+                    ) {
+                        Text(
+                            text = "Usable Item",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = BrassBright,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
                 }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = item.code,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = BrassAmber
-                    )
-                    Text(
-                        text = item.category.displayLabel().uppercase(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = FogSilver,
-                        maxLines = 1
-                    )
+                if (hasUvFinding && item.uvSecretText != null) {
+                    Surface(
+                        color = UltravioletCyan.copy(alpha = 0.22f),
+                        shape = RoundedCornerShape(5.dp),
+                        border = BorderStroke(1.dp, UltravioletCyan.copy(alpha = 0.7f)),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(6.dp)
+                    ) {
+                        Text(
+                            text = "UV",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = UltravioletCyan,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
                 }
             }
 
             Text(
                 text = item.name,
                 style = MaterialTheme.typography.titleSmall,
-                color = ParchmentIvory,
+                color = if (isSelected) BrassBright else ParchmentIvory,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -366,13 +429,6 @@ private fun EvidenceGridCard(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-            if (hasUvFinding && item.uvSecretText != null) {
-                Text(
-                    text = "UV VERIFIED",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = UltravioletCyan
-                )
-            }
         }
     }
 }
@@ -383,53 +439,65 @@ private fun EvidenceDetailInspector(
     uvModeActive: Boolean,
     uvDiscovered: Boolean,
     onToggleUv: () -> Unit,
-    onUvSwept: () -> Unit
+    onUvSwept: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Surface(
-        color = NoirSlate,
+        color = WalnutDark,
         shape = RoundedCornerShape(18.dp),
         border = BorderStroke(1.dp, BrassAmber.copy(alpha = 0.55f)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("evidence_inspector_card")
+        modifier = modifier.testTag("evidence_inspector_card")
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier
+                .padding(16.dp)
+                .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            // Physical evidence tag header
+            Surface(
+                color = ParchmentPaper,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, BrassMuted.copy(alpha = 0.6f)),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "${evidence.code} · ${evidence.foundAtLocationName}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = BrassAmber
-                    )
-                    Text(
-                        text = evidence.name,
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = ParchmentIvory
-                    )
-                }
-
-                if (evidence.uvSecretText != null) {
-                    Button(
-                        onClick = onToggleUv,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (uvModeActive) UltravioletCyan else NoirElevated,
-                            contentColor = if (uvModeActive) NoirObsidian else UltravioletCyan
-                        ),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("evidence_uv_toggle")
-                    ) {
-                        Icon(Icons.Default.Flare, null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (uvModeActive) "UV On" else "UV Lamp", fontWeight = FontWeight.SemiBold)
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (evidence.isUsableItem) {
+                                "Usable Item · ${evidence.foundAtLocationName}"
+                            } else {
+                                "Evidence · ${evidence.foundAtLocationName}"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SepiaMuted
+                        )
+                        Text(
+                            text = evidence.name,
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = SepiaInk
+                        )
+                    }
+                    if (evidence.uvSecretText != null) {
+                        Button(
+                            onClick = onToggleUv,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (uvModeActive) UltravioletCyan else WalnutDark,
+                                contentColor = if (uvModeActive) NoirObsidian else UltravioletCyan
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("evidence_uv_toggle")
+                        ) {
+                            Icon(Icons.Default.Flare, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (uvModeActive) "UV On" else "Use UV", fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }
@@ -440,14 +508,50 @@ private fun EvidenceDetailInspector(
                 onUvSwept = onUvSwept,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(165.dp)
+                    .height(195.dp)
             )
+
+            evidence.usageHint?.let { hint ->
+                Surface(
+                    color = LeatherCover.copy(alpha = 0.78f),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, BrassAmber.copy(alpha = 0.65f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Use in room: $hint",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = BrassBright,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+            }
 
             Text(
                 text = evidence.forensicDetails,
                 style = MaterialTheme.typography.bodyMedium,
-                color = ParchmentIvory.copy(alpha = 0.92f)
+                color = ParchmentIvory.copy(alpha = 0.94f)
             )
+
+            evidence.linkedSuspectId?.let { suspectId ->
+                val linkedName = when (suspectId) {
+                    "suspect_marcus" -> "Marcus Thorne"
+                    "suspect_elena" -> "Elena Vance"
+                    else -> "Suspect"
+                }
+                Surface(
+                    color = LeatherCover.copy(alpha = 0.72f),
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, BrassMuted.copy(alpha = 0.5f))
+                ) {
+                    Text(
+                        text = "Links to: $linkedName",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = BrassBright,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
+            }
 
             AnimatedVisibility(visible = evidence.uvSecretText != null && (uvModeActive || uvDiscovered)) {
                 Surface(
@@ -458,8 +562,8 @@ private fun EvidenceDetailInspector(
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text(
-                            text = if (uvDiscovered) "UV FORENSIC ANALYSIS LOGGED" else "ULTRAVIOLET TRACE DETECTED",
-                            style = MaterialTheme.typography.labelSmall,
+                            text = "UV Clue",
+                            style = MaterialTheme.typography.labelMedium,
                             color = UltravioletCyan
                         )
                         Spacer(Modifier.height(4.dp))
@@ -476,15 +580,8 @@ private fun EvidenceDetailInspector(
 }
 
 private fun EvidenceCategory.displayLabel(): String = when (this) {
-    EvidenceCategory.PHYSICAL -> "Physical"
-    EvidenceCategory.DOCUMENT -> "Documents"
-    EvidenceCategory.FORENSIC -> "Forensics"
-    EvidenceCategory.KEY_ITEM -> "Key Items"
-}
-
-private fun EvidenceCategory.icon() = when (this) {
-    EvidenceCategory.PHYSICAL -> Icons.Outlined.Inventory2
-    EvidenceCategory.DOCUMENT -> Icons.Outlined.Description
-    EvidenceCategory.FORENSIC -> Icons.Outlined.Science
-    EvidenceCategory.KEY_ITEM -> Icons.Outlined.Key
+    EvidenceCategory.PHYSICAL -> "Objects"
+    EvidenceCategory.DOCUMENT -> "Papers"
+    EvidenceCategory.FORENSIC -> "Clues"
+    EvidenceCategory.KEY_ITEM -> "Usable Items"
 }

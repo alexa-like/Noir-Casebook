@@ -1,7 +1,12 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -63,6 +68,7 @@ import com.example.core.model.GameProgressState
 import com.example.core.model.SuspectDefinition
 import com.example.core.model.SuspectTraitDefinition
 import com.example.ui.assets.SceneAssetRegistry
+import com.example.ui.canvas.ArtifactThumbnailCanvas
 import com.example.ui.theme.BrassAmber
 import com.example.ui.theme.CrimsonClue
 import com.example.ui.theme.EmeraldVerified
@@ -137,14 +143,9 @@ fun SuspectsOverlay(
                     Spacer(Modifier.width(4.dp))
                     Column {
                         Text(
-                            text = "Suspect Dossiers",
+                            text = "Suspects",
                             style = MaterialTheme.typography.headlineMedium,
                             color = ParchmentIvory
-                        )
-                        Text(
-                            text = "${progress.unlockedSuspectIds.size} of ${suspects.size} Persons of Interest",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = BrassAmber
                         )
                     }
                 }
@@ -205,14 +206,14 @@ fun SuspectsOverlay(
                                 }
                                 Column {
                                     Text(
-                                        text = if (unlocked) suspect.name else "Unidentified Lead",
+                                        text = if (unlocked) suspect.name else "Unknown",
                                         style = MaterialTheme.typography.titleSmall,
                                         color = if (unlocked) ParchmentIvory else FogSilver
                                     )
                                     Text(
                                         text = when {
-                                            !unlocked -> "Inspect room clues"
-                                            alibiBroken -> "ALIBI BROKEN"
+                                            !unlocked -> "Keep searching"
+                                            alibiBroken -> "Caught in a Lie"
                                             else -> suspect.role
                                         },
                                         style = MaterialTheme.typography.labelSmall,
@@ -231,102 +232,112 @@ fun SuspectsOverlay(
                 }
             }
 
-            if (activeSuspect != null) {
-                val alibiBroken = activeSuspect.id in progress.brokenAlibiSuspectIds
-                val currentNode = activeSuspect.dialogueNodes[
-                    activeDialogueNodeId ?: activeSuspect.rootDialogueNodeId
-                ] ?: activeSuspect.dialogueNodes[activeSuspect.rootDialogueNodeId]
+            AnimatedContent(
+                targetState = activeSuspect,
+                transitionSpec = {
+                    fadeIn(tween(200)).togetherWith(fadeOut(tween(150)))
+                },
+                label = "suspect_dossier_switch"
+            ) { targetSuspect ->
+                if (targetSuspect != null) {
+                    val alibiBroken = targetSuspect.id in progress.brokenAlibiSuspectIds
+                    val currentNode = targetSuspect.dialogueNodes[
+                        activeDialogueNodeId ?: targetSuspect.rootDialogueNodeId
+                    ] ?: targetSuspect.dialogueNodes[targetSuspect.rootDialogueNodeId]
 
-                val unlockedTraits = activeSuspect.traits.filter { trait ->
-                    val evOk = trait.requiredEvidenceId == null || trait.requiredEvidenceId in progress.collectedEvidenceIds
-                    val flagOk = trait.requiredFlag == null || trait.requiredFlag in progress.dialogueFlags
-                    evOk && flagOk
-                }
+                    val unlockedTraits = targetSuspect.traits.filter { trait ->
+                        val evOk = trait.requiredEvidenceId == null || trait.requiredEvidenceId in progress.collectedEvidenceIds
+                        val flagOk = trait.requiredFlag == null || trait.requiredFlag in progress.dialogueFlags
+                        evOk && flagOk
+                    }
 
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
-                ) {
-                    val isLandscapeSplit = maxWidth >= 600.dp
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                    ) {
+                        val isLandscapeSplit = maxWidth >= 600.dp
 
-                    if (isLandscapeSplit) {
-                        Row(
-                            modifier = Modifier.fillMaxSize(),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
-                            // Left Pane: Portrait, Alibi Status & Discovered Intel
-                            Column(
-                                modifier = Modifier
-                                    .weight(0.42f)
-                                    .fillMaxHeight()
-                                    .verticalScroll(rememberScrollState())
-                                    .padding(bottom = 16.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                        if (isLandscapeSplit) {
+                            Row(
+                                modifier = Modifier.fillMaxSize(),
+                                horizontalArrangement = Arrangement.spacedBy(16.dp)
                             ) {
-                                SuspectProfileCard(
-                                    suspect = activeSuspect,
-                                    alibiBroken = alibiBroken
-                                )
-                                SuspectTraitsSection(
-                                    unlockedTraits = unlockedTraits,
-                                    totalTraits = activeSuspect.traits.size
-                                )
-                            }
-
-                            // Right Pane: Live Interrogation & Evidence Confrontation
-                            Column(
-                                modifier = Modifier
-                                    .weight(0.58f)
-                                    .fillMaxHeight()
-                                    .verticalScroll(rememberScrollState())
-                                    .padding(bottom = 16.dp)
-                            ) {
-                                if (currentNode != null) {
-                                    InterrogationPanel(
-                                        suspect = activeSuspect,
-                                        currentNode = currentNode,
-                                        lastEvidenceReaction = lastEvidenceReaction,
-                                        showEvidencePicker = showEvidencePicker,
-                                        collectedEvidence = collectedEvidence,
-                                        isChoiceAvailable = isChoiceAvailable,
-                                        onChooseDialogue = onChooseDialogue,
-                                        onResetDialogue = onResetDialogue,
-                                        onToggleEvidencePicker = onToggleEvidencePicker,
-                                        onPresentEvidence = onPresentEvidence
+                                // Left Pane: Portrait, Alibi Status & Discovered Intel
+                                Column(
+                                    modifier = Modifier
+                                        .weight(0.42f)
+                                        .fillMaxHeight()
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(bottom = 16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    SuspectProfileCard(
+                                        suspect = targetSuspect,
+                                        alibiBroken = alibiBroken
+                                    )
+                                    SuspectTraitsSection(
+                                        unlockedTraits = unlockedTraits,
+                                        totalTraits = targetSuspect.traits.size
                                     )
                                 }
+
+                                // Right Pane: Live Interrogation & Evidence Confrontation
+                                Column(
+                                    modifier = Modifier
+                                        .weight(0.58f)
+                                        .fillMaxHeight()
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(bottom = 16.dp)
+                                ) {
+                                    if (currentNode != null) {
+                                        InterrogationPanel(
+                                            suspect = targetSuspect,
+                                            currentNode = currentNode,
+                                            lastEvidenceReaction = lastEvidenceReaction,
+                                            showEvidencePicker = showEvidencePicker,
+                                            collectedEvidence = collectedEvidence,
+                                            uvInspectedEvidenceIds = progress.uvInspectedEvidenceIds,
+                                            isChoiceAvailable = isChoiceAvailable,
+                                            onChooseDialogue = onChooseDialogue,
+                                            onResetDialogue = onResetDialogue,
+                                            onToggleEvidencePicker = onToggleEvidencePicker,
+                                            onPresentEvidence = onPresentEvidence
+                                        )
+                                    }
+                                }
                             }
-                        }
-                    } else {
-                        LazyColumn(
-                            contentPadding = PaddingValues(bottom = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
-                            modifier = Modifier.fillMaxSize()
-                        ) {
-                            item {
-                                SuspectProfileCard(suspect = activeSuspect, alibiBroken = alibiBroken)
-                            }
-                            item {
-                                SuspectTraitsSection(
-                                    unlockedTraits = unlockedTraits,
-                                    totalTraits = activeSuspect.traits.size
-                                )
-                            }
-                            if (currentNode != null) {
+                        } else {
+                            LazyColumn(
+                                contentPadding = PaddingValues(bottom = 16.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                                modifier = Modifier.fillMaxSize()
+                            ) {
                                 item {
-                                    InterrogationPanel(
-                                        suspect = activeSuspect,
-                                        currentNode = currentNode,
-                                        lastEvidenceReaction = lastEvidenceReaction,
-                                        showEvidencePicker = showEvidencePicker,
-                                        collectedEvidence = collectedEvidence,
-                                        isChoiceAvailable = isChoiceAvailable,
-                                        onChooseDialogue = onChooseDialogue,
-                                        onResetDialogue = onResetDialogue,
-                                        onToggleEvidencePicker = onToggleEvidencePicker,
-                                        onPresentEvidence = onPresentEvidence
+                                    SuspectProfileCard(suspect = targetSuspect, alibiBroken = alibiBroken)
+                                }
+                                item {
+                                    SuspectTraitsSection(
+                                        unlockedTraits = unlockedTraits,
+                                        totalTraits = targetSuspect.traits.size
                                     )
+                                }
+                                if (currentNode != null) {
+                                    item {
+                                        InterrogationPanel(
+                                            suspect = targetSuspect,
+                                            currentNode = currentNode,
+                                            lastEvidenceReaction = lastEvidenceReaction,
+                                            showEvidencePicker = showEvidencePicker,
+                                            collectedEvidence = collectedEvidence,
+                                            uvInspectedEvidenceIds = progress.uvInspectedEvidenceIds,
+                                            isChoiceAvailable = isChoiceAvailable,
+                                            onChooseDialogue = onChooseDialogue,
+                                            onResetDialogue = onResetDialogue,
+                                            onToggleEvidencePicker = onToggleEvidencePicker,
+                                            onPresentEvidence = onPresentEvidence
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -395,7 +406,7 @@ private fun SuspectProfileCard(
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = if (alibiBroken) "ALIBI CONTRADICTED" else "INITIAL STATEMENT",
+                            text = if (alibiBroken) "Caught in a Lie" else "Story",
                             style = MaterialTheme.typography.labelSmall,
                             color = if (alibiBroken) CrimsonClue else EmeraldVerified
                         )
@@ -418,7 +429,7 @@ private fun SuspectTraitsSection(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            text = "DISCOVERED PROFILE INTEL (${unlockedTraits.size}/$totalTraits)",
+            text = "What You Know",
             style = MaterialTheme.typography.labelMedium,
             color = FogSilver
         )
@@ -430,7 +441,7 @@ private fun SuspectTraitsSection(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "No verified contradictions yet. Collect evidence or press them in dialogue.",
+                    text = "Ask questions or show evidence to learn more.",
                     style = MaterialTheme.typography.bodySmall,
                     color = FogSilver,
                     modifier = Modifier.padding(12.dp)
@@ -470,6 +481,7 @@ private fun InterrogationPanel(
     lastEvidenceReaction: PresentEvidenceResult?,
     showEvidencePicker: Boolean,
     collectedEvidence: List<EvidenceDefinition>,
+    uvInspectedEvidenceIds: Set<String>,
     isChoiceAvailable: (DialogueChoice) -> Boolean,
     onChooseDialogue: (DialogueChoice) -> Unit,
     onResetDialogue: () -> Unit,
@@ -499,7 +511,7 @@ private fun InterrogationPanel(
                 ) {
                     Icon(Icons.Outlined.QuestionAnswer, null, tint = MoonlightBlue, modifier = Modifier.size(18.dp))
                     Text(
-                        text = "INTERROGATION · ${suspect.name.uppercase()}",
+                        text = "Talking to ${suspect.name}",
                         style = MaterialTheme.typography.labelMedium,
                         color = MoonlightBlue
                     )
@@ -510,7 +522,7 @@ private fun InterrogationPanel(
                     border = BorderStroke(1.dp, NoirOutline)
                 ) {
                     Text(
-                        text = (lastEvidenceReaction?.moodTag ?: currentNode.moodTag).uppercase(),
+                        text = lastEvidenceReaction?.moodTag ?: currentNode.moodTag,
                         style = MaterialTheme.typography.labelSmall,
                         color = if (lastEvidenceReaction?.alibiBroken == true) CrimsonClue else BrassAmber,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -544,7 +556,7 @@ private fun InterrogationPanel(
                             .testTag("dialogue_choice_${choice.id}")
                     ) {
                         Text(
-                            text = if (available) choice.label else "${choice.label} (Requires Clue)",
+                            text = if (available) choice.label else "${choice.label} (Need Clue)",
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -572,7 +584,7 @@ private fun InterrogationPanel(
                     Icon(Icons.Default.Gavel, null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = if (showEvidencePicker) "Hide Evidence" else "Present Evidence",
+                        text = if (showEvidencePicker) "Hide Evidence" else "Show Evidence",
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -584,7 +596,7 @@ private fun InterrogationPanel(
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = FogSilver),
                         modifier = Modifier.height(48.dp)
                     ) {
-                        Text("Topics")
+                        Text("Questions")
                     }
                 }
             }
@@ -595,54 +607,61 @@ private fun InterrogationPanel(
                     modifier = Modifier.padding(top = 6.dp)
                 ) {
                     Text(
-                        text = "SELECT EXHIBIT TO CONFRONT ${suspect.name.uppercase()}:",
+                        text = "Choose evidence to show:",
                         style = MaterialTheme.typography.labelSmall,
                         color = BrassAmber
                     )
                     if (collectedEvidence.isEmpty()) {
                         Text(
-                            text = "Collect evidence in the apartment first.",
+                            text = "Find clues in the room first.",
                             style = MaterialTheme.typography.bodySmall,
                             color = FogSilver
                         )
                     } else {
-                        collectedEvidence.forEach { ev ->
+                        val ordered = collectedEvidence.sortedBy { it.isUsableItem }
+                        ordered.forEach { ev ->
                             Surface(
                                 color = NoirCharcoal,
                                 shape = RoundedCornerShape(10.dp),
                                 border = BorderStroke(1.dp, NoirOutline),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onPresentEvidence(ev.id) }
-                                    .testTag("present_ev_${ev.id}")
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onPresentEvidence(ev.id) }
+                                .testTag("present_ev_${ev.id}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "${ev.code} · ${ev.name}",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = ParchmentIvory
-                                        )
-                                        Text(
-                                            text = ev.summary,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = FogSilver,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    Spacer(Modifier.width(8.dp))
+                                ArtifactThumbnailCanvas(
+                                    visualType = ev.visualType,
+                                    uvVerified = ev.id in uvInspectedEvidenceIds && ev.uvSecretText != null,
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "SHOW",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = BrassAmber
+                                        text = if (ev.isUsableItem) "${ev.name} · Usable Item" else ev.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = ParchmentIvory
+                                    )
+                                    Text(
+                                        text = ev.summary,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = FogSilver,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
+                                Text(
+                                    text = "Show",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = BrassAmber
+                                )
                             }
+                        }
                         }
                     }
                 }

@@ -64,6 +64,7 @@ import com.example.ui.theme.NoirObsidian
 import com.example.ui.theme.NoirOutline
 import com.example.ui.theme.NoirSlate
 import com.example.ui.theme.ParchmentIvory
+import com.example.ui.theme.WalnutDark
 
 @Composable
 fun LocationSheet(
@@ -197,9 +198,9 @@ private fun BlueprintMapCard(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        color = NoirCharcoal,
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, MoonlightBlue.copy(alpha = 0.45f)),
+        color = WalnutDark,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, BrassAmber.copy(alpha = 0.45f)),
         modifier = modifier
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -303,7 +304,7 @@ private fun LocationItemCard(
     val inspectedCount = loc.hotspots.count { it.id in progress.inspectedHotspotIds }
 
     Surface(
-        color = if (isCurrent) NoirElevated else NoirSlate,
+        color = if (isCurrent) WalnutDark else NoirSlate,
         shape = RoundedCornerShape(16.dp),
         border = BorderStroke(
             width = if (isCurrent) 1.5.dp else 1.dp,
@@ -384,6 +385,12 @@ private fun LocationItemCard(
                     contentDescription = "All searched",
                     tint = EmeraldVerified,
                     modifier = Modifier.size(22.dp)
+                )
+            } else if (unlocked && !isCurrent) {
+                Text(
+                    text = "Enter",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = BrassAmber
                 )
             }
         }

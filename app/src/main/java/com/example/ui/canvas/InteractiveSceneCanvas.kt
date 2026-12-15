@@ -1,6 +1,8 @@
 package com.example.ui.canvas
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -8,6 +10,9 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -22,16 +27,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,7 +42,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -55,28 +49,19 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.core.model.AmbientMood
-import com.example.core.model.HotspotCategory
 import com.example.core.model.HotspotDefinition
-import com.example.core.model.HotspotOverlayStyle
 import com.example.ui.assets.SceneAssetRegistry
 import com.example.ui.theme.BrassAmber
 import com.example.ui.theme.BrassBright
-import com.example.ui.theme.CrimsonClue
-import com.example.ui.theme.EmeraldVerified
 import com.example.ui.theme.MoonlightBlue
 import com.example.ui.theme.NoirObsidian
-import com.example.ui.theme.NoirSlate
 import com.example.ui.theme.ParchmentIvory
-import com.example.ui.theme.UltravioletCyan
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
-import kotlin.math.roundToInt
 import kotlin.math.sin
 
 data class SceneHotspotUiState(
@@ -92,7 +77,6 @@ fun InteractiveSceneCanvas(
     ambientMood: AmbientMood,
     hotspots: List<SceneHotspotUiState>,
     selectedHotspotId: String?,
-    showClueMarkers: Boolean,
     zoomRequestCounter: Int,
     zoomDirection: Float,
     resetCameraCounter: Int,
@@ -100,20 +84,9 @@ fun InteractiveSceneCanvas(
     onZoomChanged: (Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val drawableRes = SceneAssetRegistry.resolveSceneDrawable(sceneAssetId)
-    val painter = painterResource(id = drawableRes)
     val scope = rememberCoroutineScope()
 
     val infiniteTransition = rememberInfiniteTransition(label = "scene_atmosphere")
-    val pulsePhase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "pulse"
-    )
     val dustPhase by infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = (2f * PI).toFloat(),
@@ -132,6 +105,15 @@ fun InteractiveSceneCanvas(
         ),
         label = "rain"
     )
+    val lampFlicker by infiniteTransition.animateFloat(
+        initialValue = 0.88f,
+        targetValue = 1.08f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "lamp_flicker"
+    )
 
     BoxWithConstraints(
         modifier = modifier
@@ -144,18 +126,14 @@ fun InteractiveSceneCanvas(
         val viewportWidthPx = with(density) { maxWidth.toPx() }
         val viewportHeightPx = with(density) { maxHeight.toPx() }
 
-        // Scene artwork is 16:9. Compute world canvas size so the entire scene fills height
-        // and allows smooth horizontal panning even at 1x zoom on portrait phones!
         val sceneAspect = 16f / 9f
         val viewportAspect = if (viewportHeightPx > 0f) viewportWidthPx / viewportHeightPx else 1f
         val baseWorldWidthPx: Float
         val baseWorldHeightPx: Float
         if (viewportAspect < sceneAspect) {
-            // Portrait / taller viewport: fit height, pan horizontally across the wide painting
             baseWorldHeightPx = viewportHeightPx
             baseWorldWidthPx = viewportHeightPx * sceneAspect
         } else {
-            // Wide tablet / landscape viewport: fit width
             baseWorldWidthPx = viewportWidthPx
             baseWorldHeightPx = viewportWidthPx / sceneAspect
         }
@@ -167,6 +145,8 @@ fun InteractiveSceneCanvas(
         var offsetX by remember(sceneAssetId) { mutableFloatStateOf(0f) }
         var offsetY by remember(sceneAssetId) { mutableFloatStateOf(0f) }
         var lastTapFlashPoint by remember { mutableStateOf<Offset?>(null) }
+        var lastTapWasDiscovery by remember { mutableStateOf(false) }
+        val tapRippleProgress = remember { Animatable(1f) }
 
         val animScale = remember(sceneAssetId) { Animatable(1.0f) }
         val animOffsetX = remember(sceneAssetId) { Animatable(0f) }
@@ -232,11 +212,11 @@ fun InteractiveSceneCanvas(
             }
         }
 
-        // Smooth camera focus when a hotspot is selected
+        // Smooth camera focus when a discovered hotspot is selected
         LaunchedEffect(selectedHotspotId) {
             val target = hotspots.firstOrNull { it.definition.id == selectedHotspotId }?.definition
             if (target != null && baseWorldWidthPx > 0f && baseWorldHeightPx > 0f) {
-                val targetScale = max(scale, 1.45f).coerceIn(minScale, maxScale)
+                val targetScale = max(scale, 1.35f).coerceIn(minScale, maxScale)
                 val desiredOffsetX = (0.5f - target.anchorPoint.x) * baseWorldWidthPx * targetScale
                 val desiredOffsetY = (0.5f - target.anchorPoint.y) * baseWorldHeightPx * targetScale
                 val (clampedX, clampedY) = clampOffsets(targetScale, desiredOffsetX, desiredOffsetY)
@@ -290,7 +270,6 @@ fun InteractiveSceneCanvas(
                             }
                         },
                         onTap = { tapOffset ->
-                            // Convert viewport tap coordinate to normalized scene coordinate (0..1)
                             val viewportCenter = Offset(viewportWidthPx / 2f, viewportHeightPx / 2f)
                             val worldLeft = viewportCenter.x + offsetX - (baseWorldWidthPx * scale) / 2f
                             val worldTop = viewportCenter.y + offsetY - (baseWorldHeightPx * scale) / 2f
@@ -298,21 +277,38 @@ fun InteractiveSceneCanvas(
                             val ny = (tapOffset.y - worldTop) / (baseWorldHeightPx * scale)
 
                             if (nx in 0f..1f && ny in 0f..1f) {
-                                lastTapFlashPoint = Offset(nx, ny)
-                                // First check exact bounds, then fall back to generous anchor radius
-                                val directHit = hotspots.firstOrNull {
+                                // Discover invisible hotspots by tapping directly on scene objects
+                                val directMatches = hotspots.filter {
                                     it.definition.normalizedBounds.contains(nx, ny)
                                 }
-                                val proximityHit = directHit ?: hotspots.minByOrNull { hs ->
-                                    val dx = hs.definition.anchorPoint.x - nx
-                                    val dy = hs.definition.anchorPoint.y - ny
-                                    dx * dx + dy * dy
-                                }?.takeIf { hs ->
-                                    val dx = hs.definition.anchorPoint.x - nx
-                                    val dy = hs.definition.anchorPoint.y - ny
-                                    (dx * dx + dy * dy) < 0.0045f
+                                val hit = if (directMatches.isNotEmpty()) {
+                                    directMatches.minByOrNull { hs ->
+                                        val dx = hs.definition.anchorPoint.x - nx
+                                        val dy = hs.definition.anchorPoint.y - ny
+                                        dx * dx + dy * dy
+                                    }
+                                } else {
+                                    hotspots.minByOrNull { hs ->
+                                        val dx = hs.definition.anchorPoint.x - nx
+                                        val dy = hs.definition.anchorPoint.y - ny
+                                        dx * dx + dy * dy
+                                    }?.takeIf { hs ->
+                                        val dx = hs.definition.anchorPoint.x - nx
+                                        val dy = hs.definition.anchorPoint.y - ny
+                                        (dx * dx + dy * dy) < 0.0055f
+                                    }
                                 }
-                                proximityHit?.let { onHotspotTapped(it.definition) }
+
+                                lastTapFlashPoint = Offset(nx, ny)
+                                lastTapWasDiscovery = hit != null
+                                scope.launch {
+                                    tapRippleProgress.snapTo(0f)
+                                    tapRippleProgress.animateTo(
+                                        targetValue = 1f,
+                                        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing)
+                                    )
+                                }
+                                hit?.let { onHotspotTapped(it.definition) }
                             }
                         }
                     )
@@ -330,43 +326,47 @@ fun InteractiveSceneCanvas(
                         translationY = offsetY
                     }
             ) {
-                // Layer 1: High-detail 2D illustrated environment painting
-                Image(
-                    painter = painter,
-                    contentDescription = "Interactive detective crime scene",
-                    contentScale = ContentScale.FillBounds,
-                    modifier = Modifier.fillMaxSize()
-                )
+                // Layer 1: Smoothly crossfaded 2D illustrated environment painting
+                AnimatedContent(
+                    targetState = sceneAssetId,
+                    transitionSpec = { fadeIn(tween(380)) togetherWith fadeOut(tween(320)) },
+                    label = "scene_crossfade"
+                ) { currentAssetId ->
+                    val currentRes = SceneAssetRegistry.resolveSceneDrawable(currentAssetId)
+                    Image(
+                        painter = painterResource(id = currentRes),
+                        contentDescription = "Room scene",
+                        contentScale = ContentScale.FillBounds,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
 
-                // Layer 2: Custom 2D Canvas atmospheric lighting, rain, dust & forensic reticles
+                // Layer 2: Atmospheric lighting, rain, dust & subtle tap feedback (no visible clue markers)
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val w = size.width
                     val h = size.height
 
-                    // Atmospheric lighting glow pools
                     if (ambientMood == AmbientMood.RAINY_LAMPLIGHT) {
-                        // Emerald banker lamp & warm floor lamp glow
                         drawCircle(
                             brush = Brush.radialGradient(
-                                colors = listOf(Color(0x2E42B872), Color.Transparent),
+                                colors = listOf(Color(0x3242B872), Color.Transparent),
                                 center = Offset(w * 0.13f, h * 0.50f),
-                                radius = w * 0.20f
+                                radius = w * 0.21f * lampFlicker
                             ),
                             center = Offset(w * 0.13f, h * 0.50f),
-                            radius = w * 0.20f,
+                            radius = w * 0.21f * lampFlicker,
                             blendMode = BlendMode.Screen
                         )
                         drawCircle(
                             brush = Brush.radialGradient(
-                                colors = listOf(Color(0x28F2B052), Color.Transparent),
+                                colors = listOf(Color(0x2CF2B052), Color.Transparent),
                                 center = Offset(w * 0.44f, h * 0.40f),
-                                radius = w * 0.22f
+                                radius = w * 0.23f * lampFlicker
                             ),
                             center = Offset(w * 0.44f, h * 0.40f),
-                            radius = w * 0.22f,
+                            radius = w * 0.23f * lampFlicker,
                             blendMode = BlendMode.Screen
                         )
-                        // Rain streaks across tall French windows
                         for (i in 0 until 18) {
                             val rx = w * (0.60f + (i % 6) * 0.022f)
                             val ryStart = h * (((rainPhase + i * 0.17f) % 1f) * 0.46f + 0.14f)
@@ -378,28 +378,26 @@ fun InteractiveSceneCanvas(
                             )
                         }
                     } else {
-                        // Study Moonlight & desk spotlight
                         drawCircle(
                             brush = Brush.radialGradient(
-                                colors = listOf(Color(0x267CA6D4), Color.Transparent),
+                                colors = listOf(Color(0x2A7CA6D4), Color.Transparent),
                                 center = Offset(w * 0.53f, h * 0.38f),
-                                radius = w * 0.25f
+                                radius = w * 0.26f * lampFlicker
                             ),
                             center = Offset(w * 0.53f, h * 0.38f),
-                            radius = w * 0.25f,
+                            radius = w * 0.26f * lampFlicker,
                             blendMode = BlendMode.Screen
                         )
                         drawCircle(
                             brush = Brush.radialGradient(
-                                colors = listOf(Color(0x2AF2B864), Color.Transparent),
+                                colors = listOf(Color(0x2EF2B864), Color.Transparent),
                                 center = Offset(w * 0.72f, h * 0.45f),
-                                radius = w * 0.18f
+                                radius = w * 0.19f * lampFlicker
                             ),
                             center = Offset(w * 0.72f, h * 0.45f),
-                            radius = w * 0.18f,
+                            radius = w * 0.19f * lampFlicker,
                             blendMode = BlendMode.Screen
                         )
-                        // Storm rain streaks outside balcony
                         for (i in 0 until 22) {
                             val rx = w * (0.45f + (i % 9) * 0.055f)
                             val ryStart = h * (((rainPhase + i * 0.13f) % 1f) * 0.65f + 0.08f)
@@ -425,167 +423,34 @@ fun InteractiveSceneCanvas(
                         )
                     }
 
-                    // Hotspot interactive reticles & selection highlight
-                    hotspots.forEach { hs ->
-                        val def = hs.definition
-                        val cx = w * def.anchorPoint.x
-                        val cy = h * def.anchorPoint.y
-                        val isSelected = def.id == selectedHotspotId
-
-                        val ringColor = when {
-                            isSelected -> BrassBright
-                            !hs.isUnlocked -> CrimsonClue
-                            hs.isFullyCollected -> EmeraldVerified
-                            def.overlayStyle == HotspotOverlayStyle.FORENSIC_TRACE -> UltravioletCyan
-                            else -> BrassAmber
-                        }
-
-                        if (showClueMarkers || isSelected) {
-                            val invScale = 1f / scale.coerceAtLeast(1f)
-                            if (!hs.isFullyCollected || isSelected) {
-                                val expandRadius = (16f + pulsePhase * 22f) * invScale
-                                val pulseAlpha = ((1f - pulsePhase) * 0.65f).coerceIn(0f, 1f)
-                                drawCircle(
-                                    color = ringColor.copy(alpha = pulseAlpha),
-                                    radius = expandRadius,
-                                    center = Offset(cx, cy),
-                                    style = Stroke(width = 2.2f * invScale)
-                                )
-                            }
-
-                            // Subtle bounding highlight when selected
-                            if (isSelected) {
-                                val b = def.normalizedBounds
-                                drawRect(
-                                    color = ringColor.copy(alpha = 0.14f),
-                                    topLeft = Offset(w * b.left, h * b.top),
-                                    size = androidx.compose.ui.geometry.Size(
-                                        w * (b.right - b.left),
-                                        h * (b.bottom - b.top)
-                                    )
-                                )
-                                drawRect(
-                                    color = ringColor.copy(alpha = 0.7f),
-                                    topLeft = Offset(w * b.left, h * b.top),
-                                    size = androidx.compose.ui.geometry.Size(
-                                        w * (b.right - b.left),
-                                        h * (b.bottom - b.top)
-                                    ),
-                                    style = Stroke(
-                                        width = 2f * invScale,
-                                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
-                                    )
-                                )
-                            }
-                        }
-                    }
-
-                    // Tap ripple feedback dot
+                    // Subtle natural tap feedback
                     lastTapFlashPoint?.let { pt ->
-                        drawCircle(
-                            color = BrassBright.copy(alpha = 0.35f),
-                            radius = 12f / scale.coerceAtLeast(1f),
-                            center = Offset(w * pt.x, h * pt.y),
-                            style = Stroke(width = 2f / scale.coerceAtLeast(1f))
-                        )
-                    }
-                }
-
-                // Layer 3: Crisp interactive hotspot pins (minimum 48dp touch targets!)
-                if (showClueMarkers) {
-                    hotspots.forEach { hs ->
-                        val def = hs.definition
-                        val isSelected = def.id == selectedHotspotId
-                        val pinX = (baseWorldWidthPx * def.anchorPoint.x).roundToInt()
-                        val pinY = (baseWorldHeightPx * def.anchorPoint.y).roundToInt()
-                        val pinHalfPx = with(density) { 24.dp.toPx().roundToInt() }
-
-                        val badgeColor = when {
-                            isSelected -> BrassBright
-                            !hs.isUnlocked -> CrimsonClue
-                            hs.isFullyCollected -> EmeraldVerified
-                            def.overlayStyle == HotspotOverlayStyle.FORENSIC_TRACE -> UltravioletCyan
-                            else -> BrassAmber
-                        }
-
-                        val iconVector = when {
-                            !hs.isUnlocked -> Icons.Default.Lock
-                            hs.isFullyCollected -> Icons.Default.Check
-                            def.category == HotspotCategory.DOORWAY -> Icons.AutoMirrored.Filled.ArrowForward
-                            else -> Icons.Default.Search
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .offset { IntOffset(pinX - pinHalfPx, pinY - pinHalfPx) }
-                                .size(48.dp)
-                                .graphicsLayer {
-                                    // Keep marker legible without ballooning when zoomed in
-                                    val counterScale = (1f / scale.coerceAtLeast(1f)).coerceIn(0.45f, 1f)
-                                    scaleX = counterScale
-                                    scaleY = counterScale
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Surface(
-                                onClick = { onHotspotTapped(def) },
-                                shape = RoundedCornerShape(50),
-                                color = NoirSlate.copy(alpha = if (hs.isFullyCollected) 0.72f else 0.92f),
-                                border = androidx.compose.foundation.BorderStroke(
-                                    width = if (isSelected) 2.dp else 1.2.dp,
-                                    color = badgeColor
-                                ),
-                                shadowElevation = 6.dp,
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .testTag("hotspot_${def.id}")
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = iconVector,
-                                        contentDescription = def.title,
-                                        tint = badgeColor,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
+                        val p = tapRippleProgress.value
+                        if (p < 0.99f) {
+                            val invScale = 1f / scale.coerceAtLeast(1f)
+                            val rippleColor = if (lastTapWasDiscovery) BrassBright else ParchmentIvory
+                            val maxAlpha = if (lastTapWasDiscovery) 0.70f else 0.28f
+                            val maxRadius = if (lastTapWasDiscovery) 30f else 18f
+                            drawCircle(
+                                color = rippleColor.copy(alpha = (1f - p) * maxAlpha),
+                                radius = (6f + p * maxRadius) * invScale,
+                                center = Offset(w * pt.x, h * pt.y),
+                                style = Stroke(width = (if (lastTapWasDiscovery) 2.2f else 1.4f) * invScale)
+                            )
                         }
                     }
                 }
             }
 
-            // Layer 4: Cinematic noir edge vignette
+            // Layer 3: Cinematic noir edge vignette
             Canvas(modifier = Modifier.fillMaxSize()) {
                 drawRect(
                     brush = Brush.radialGradient(
-                        colors = listOf(Color.Transparent, NoirObsidian.copy(alpha = 0.55f)),
+                        colors = listOf(Color.Transparent, NoirObsidian.copy(alpha = 0.50f)),
                         center = Offset(size.width / 2f, size.height / 2f),
-                        radius = max(size.width, size.height) * 0.72f
+                        radius = max(size.width, size.height) * 0.74f
                     )
                 )
-            }
-
-            // Optional floating label chip for currently selected hotspot
-            val selectedDef = hotspots.firstOrNull { it.definition.id == selectedHotspotId }?.definition
-            if (selectedDef != null) {
-                Surface(
-                    color = NoirSlate.copy(alpha = 0.9f),
-                    shape = RoundedCornerShape(20.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, BrassAmber.copy(alpha = 0.6f)),
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .windowInsetsPadding(WindowInsets.safeDrawing)
-                        .padding(top = 12.dp)
-                ) {
-                    Text(
-                        text = selectedDef.title,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = ParchmentIvory,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                    )
-                }
             }
         }
     }

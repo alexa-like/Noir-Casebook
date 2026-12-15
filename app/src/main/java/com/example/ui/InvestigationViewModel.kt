@@ -70,7 +70,8 @@ data class InvestigationUiState(
     val zoomRequestCounter: Int = 0,
     val zoomDirection: Float = 0f,
     val resetCameraCounter: Int = 0,
-    val discoveryBanner: DiscoveryBanner? = null
+    val discoveryBanner: DiscoveryBanner? = null,
+    val showOpeningBriefing: Boolean = false
 )
 
 class InvestigationViewModel(
@@ -116,7 +117,8 @@ class InvestigationViewModel(
                     activeDialogueNodeId = null,
                     lastEvidenceReaction = null,
                     deductionError = null,
-                    uvModeActive = false
+                    uvModeActive = false,
+                    showOpeningBriefing = true
                 )
             }
             onReady()
@@ -141,11 +143,16 @@ class InvestigationViewModel(
                     activeDialogueNodeId = null,
                     lastEvidenceReaction = null,
                     deductionError = null,
-                    uvModeActive = false
+                    uvModeActive = false,
+                    showOpeningBriefing = false
                 )
             }
             onReady()
         }
+    }
+
+    fun dismissOpeningBriefing() {
+        _uiState.update { it.copy(showOpeningBriefing = false) }
     }
 
     fun resetCaseSave(caseId: String) {
@@ -210,12 +217,12 @@ class InvestigationViewModel(
                 }
                 if (result.newlyCollectedEvidence.isNotEmpty()) {
                     val names = result.newlyCollectedEvidence.joinToString(" & ") { it.name }
-                    showBanner("Evidence Logged", names)
+                    showBanner("Found Evidence", names)
                 } else if (result.unlockedLocationName != null) {
-                    showBanner("New Location Unlocked", result.unlockedLocationName)
+                    showBanner("Room Unlocked", result.unlockedLocationName)
                 }
                 if (result.unlockedSuspectNames.isNotEmpty()) {
-                    showBanner("Suspect Identified", result.unlockedSuspectNames.joinToString(", "))
+                    showBanner("New Suspect", result.unlockedSuspectNames.joinToString(", "))
                 }
             }
         }
@@ -227,7 +234,7 @@ class InvestigationViewModel(
         val hotspot = current.selectedHotspot ?: return
         val result = engine.tryUnlockSafe(current.activeCase, progress, hotspot, code)
         if (result == null) {
-            _uiState.update { it.copy(safeCodeError = "Incorrect combination. Check your clues.") }
+            _uiState.update { it.copy(safeCodeError = "Wrong code. Check your clues.") }
             return
         }
         if (result is HotspotInteractionResult.Inspected) {
@@ -410,7 +417,7 @@ class InvestigationViewModel(
             )
         }
         if (result.alibiBroken) {
-            showBanner("Alibi Shattered", "${suspect.name} contradicted their own story.")
+            showBanner("Caught in a Lie", "${suspect.name}'s story doesn't match the clues.")
         }
     }
 
@@ -421,7 +428,7 @@ class InvestigationViewModel(
             is DeductionResult.InsufficientEvidence -> {
                 _uiState.update {
                     it.copy(
-                        deductionError = "Collect at least ${result.requiredCount} evidence items first (${result.collectedCount}/${result.requiredCount} found)."
+                        deductionError = "Find at least ${result.requiredCount} clues before naming the killer."
                     )
                 }
             }
@@ -431,7 +438,7 @@ class InvestigationViewModel(
             is DeductionResult.Solved -> {
                 commitProgress(current.activeCase, result.updatedState)
                 _uiState.update { it.copy(deductionError = null) }
-                showBanner("Case Closed", current.activeCase.title)
+                showBanner("Case Solved", current.activeCase.title)
             }
         }
     }
@@ -440,7 +447,6 @@ class InvestigationViewModel(
         val current = _uiState.value
         val progress = current.progress ?: return
         commitProgress(current.activeCase, progress)
-        showBanner("Progress Saved", "Stored locally on device")
     }
 
     private fun commitProgress(caseDef: CaseDefinition, newProgress: GameProgressState) {

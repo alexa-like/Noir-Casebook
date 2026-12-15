@@ -5,6 +5,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -13,10 +16,12 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.example.ui.InvestigationViewModel
 import com.example.ui.screens.InvestigationScreen
+import com.example.ui.screens.LoadingScreen
 import com.example.ui.screens.TitleScreen
 import com.example.ui.theme.NoirCasebookTheme
 
 object DetectiveRoutes {
+    const val ROUTE_LOADING = "loading"
     const val ROUTE_TITLE = "title"
     const val ROUTE_INVESTIGATION = "investigation"
 }
@@ -36,8 +41,21 @@ class MainActivity : ComponentActivity() {
 
                 NavHost(
                     navController = navController,
-                    startDestination = DetectiveRoutes.ROUTE_TITLE
+                    startDestination = DetectiveRoutes.ROUTE_LOADING,
+                    enterTransition = { fadeIn(animationSpec = tween(380)) },
+                    exitTransition = { fadeOut(animationSpec = tween(320)) }
                 ) {
+                    composable(DetectiveRoutes.ROUTE_LOADING) {
+                        LoadingScreen(
+                            onLoadingComplete = {
+                                navController.navigate(DetectiveRoutes.ROUTE_TITLE) {
+                                    popUpTo(DetectiveRoutes.ROUTE_LOADING) { inclusive = true }
+                                    launchSingleTop = true
+                                }
+                            }
+                        )
+                    }
+
                     composable(DetectiveRoutes.ROUTE_TITLE) {
                         TitleScreen(
                             cases = uiState.availableCases,
@@ -75,7 +93,6 @@ class MainActivity : ComponentActivity() {
                             onToggleUvMode = viewModel::toggleUvMode,
                             onUvSweptHotspot = viewModel::onUvSweptOverHotspot,
                             onUvSweptEvidence = viewModel::onUvSweptOverEvidence,
-                            onToggleClueMarkers = viewModel::toggleClueMarkers,
                             onRequestZoom = viewModel::requestZoom,
                             onResetCamera = viewModel::requestResetCamera,
                             onZoomChanged = viewModel::onZoomChanged,
@@ -90,6 +107,7 @@ class MainActivity : ComponentActivity() {
                             onToggleEvidencePicker = viewModel::toggleInterviewEvidencePicker,
                             onPresentEvidence = viewModel::presentEvidenceToSuspect,
                             onSubmitDeduction = viewModel::submitDeduction,
+                            onDismissBriefing = viewModel::dismissOpeningBriefing,
                             onSaveNow = viewModel::saveProgressNow
                         )
                     }
